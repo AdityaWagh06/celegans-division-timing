@@ -3,22 +3,32 @@ import sys
 
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import GroupKFold
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.linear_model import RidgeCV
+from sklearn.model_selection import GroupKFold, cross_val_predict
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 from cells import load_cells
+
+INPUTS = ["born", "mother_wait", "depth", "x", "y", "z", "founder"]
 
 
 def guess_waits(cells):
     """Each guess for a cell comes from families that cell is not part of."""
-    y = cells["wait"]
-    folds = list(GroupKFold(5).split(cells, y, cells["family"]))
+    X, y = pd.get_dummies(cells[INPUTS], dtype=float), cells["wait"]
+    folds = list(GroupKFold(5).split(X, y, cells["family"]))
     typical = np.empty(len(y))
     for train, test in folds:
         assert not set(cells["mother"].iloc[train]) & set(cells["mother"].iloc[test]), "sisters were split"
         typical[test] = y.iloc[train].median()
+    linear = make_pipeline(StandardScaler(), RidgeCV(np.logspace(-2, 3, 12)))
+    forest = RandomForestRegressor(500, min_samples_leaf=5, random_state=0, n_jobs=-1)
     return pd.DataFrame({
         "typical wait": typical,
         "same as mother": cells["mother_wait"],
+        "linear model": cross_val_predict(linear, X, y, cv=folds),
+        "random forest": cross_val_predict(forest, X, y, cv=folds),
     })
 
 
