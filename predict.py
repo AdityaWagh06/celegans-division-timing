@@ -32,6 +32,17 @@ def guess_waits(cells):
     })
 
 
+def gain_range(errors, family):
+    """95% range of the gain over the typical wait. Whole families are resampled, because relatives are alike."""
+    rng = np.random.default_rng(0)
+    members = [np.flatnonzero(family == f) for f in family.unique()]
+    gain = errors["typical wait"].to_numpy()[:, None] - errors.to_numpy()
+    means = [gain[np.concatenate([members[i] for i in rng.integers(len(members), size=len(members))])].mean(axis=0)
+             for _ in range(5000)]
+    low, high = np.percentile(means, [2.5, 97.5], axis=0)
+    return [f"{a:.1f} to {b:.1f}" for a, b in zip(low, high)]
+
+
 def main():
     cells = load_cells(*sys.argv[1:2])
     y = cells["wait"]
@@ -44,7 +55,14 @@ def main():
         "mean error": errors.mean().round(1),
         "median error": errors.median().round(1),
         "rank match": guesses.corrwith(y, method="spearman").round(2),
+        "gain over typical (95%)": gain_range(errors, cells["family"]),
     }).to_string())
+
+    sisters = cells.groupby("mother")["wait"].agg(["count", np.ptp])
+    print(f"\nFor scale: sister cells differ by {sisters.loc[sisters['count'] == 2, 'ptp'].mean():.1f} on average.")
+    worst = cells.assign(guess=guesses["random forest"].round(), error=errors["random forest"].round())
+    print("\nWorst misses of the random forest:")
+    print(worst.nlargest(5, "error")[["cell", "wait", "guess", "error"]].to_string(index=False))
 
 
 if __name__ == "__main__":
